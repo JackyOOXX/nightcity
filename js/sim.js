@@ -20,7 +20,8 @@ const SPEED = 2.2;                   // 一般道路車速（格/秒）
 export const HW_MUL = 2.6;           // 高架道車速倍率
 const GHOST_AFTER = 8;
 const CROSS_SLOW = 0.45;             // 過路口減速
-const LOCK_UNTIL = 0.8;              // 開出路口多遠才算離開路口               // 卡住超過幾秒就穿過去（避免永久打結）
+const STOP = 0.45;                   // 等路口時停在離路口中心多遠（停在路口前，不停在路口正中央）
+const LOCK_UNTIL = 0.5;              // 開出路口多遠才算離開路口               // 卡住超過幾秒就穿過去（避免永久打結）
 export const OPTIONS = { road: 12, bridge: 2, ring: 1, light: 2, hw: 1, tun: 1, lot: 3, garage: 1 };
 export const SUPPLY_LOT = 2;          // 每次補給自動送的露天停車場
 export const BASE_CAP = 3, LOT_CAP = 2, GARAGE_CAP = 6; // 公司自帶車位、每個露天停車場、每個室內停車場
@@ -537,7 +538,7 @@ export class Sim {
         let best = null, bc = Infinity;
         for (const g of gates) { const cost = g.dist[hc] + g.q * ENTRY_TIME * SPEED; if (cost < bc) { bc = cost; best = g; } }
         best.q++;
-        Object.assign(c, { state: 'go', path: this._trace(best.prev, hc), i: 0, t: 0, onRoad: false, target: o.id, blocked: 0, wait: rush ? this.rand() * 2.5 : 0 });
+        Object.assign(c, { state: 'go', path: this._trace(best.prev, hc), i: 0, t: 0, pass: false, onRoad: false, target: o.id, blocked: 0, wait: rush ? this.rand() * 2.5 : 0 });
         o.assigned++; need--;
       }
     }
@@ -557,6 +558,7 @@ export class Sim {
         r = this.route(b, home);
       }
       if (!r) { this._sendHome(c); continue; }
+      if (c.pass && r[1] !== c.path[c.i + 2]) { c.pass = false; if (c.lock === b) this._release(c); }
       c.path = [a, ...r]; c.i = 0;
     }
   }
@@ -571,7 +573,7 @@ export class Sim {
       if (!r || r.length < 2) { c.wait = 1; return; }
       const o = this.buildings[c.target];
       o.present--; o.assigned--;
-      Object.assign(c, { state: 'back', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: -1, leaving: false });
+      Object.assign(c, { state: 'back', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: -1, leaving: false, pass: false });
       return;
     }
     if (c.wait > 0) { c.wait -= dt; return; } // 錯開出門時間
@@ -581,28 +583,25 @@ export class Sim {
       if (!this.nb[a].has(b)) { this.dirty = true; return; }
       const l = this.occ.get(DK(a, b));
       if (!ghost && l && l.some((o) => o.t < GAP)) { c.blocked += dt; return; }
-      c.onRoad = true; c.i = 0; c.t = 0; c.blocked = 0;
+      c.onRoad = true; c.i = 0; c.t = 0; c.blocked = 0; c.pass = false;
       this._occAdd(c);
       return;
     }
     const a = c.path[c.i], b = c.path[c.i + 1], e = this.nb[a].get(b);
     if (!e) { this._sendHome(c); return; }
-    let lim = e.len;
+    const last = c.i + 2 >= c.path.length;
+    // 還沒輪到過路口：最多開到路口前 STOP 停下
+    let lim = last || c.pass ? e.len : Math.max(0, e.len - STOP);
     const list = this.occ.get(DK(a, b));
     if (!ghost && list) {
       for (const o of list) if (o !== c && (o.t > c.t || (o.t === c.t && o.id < c.id))) lim = Math.min(lim, o.t - GAP);
     }
     const before = c.t;
-    // 剛穿過路口（沒有紅綠燈）要減速轉彎；有紅綠燈的綠燈方向照常速度
-    const slow = c.lock >= 0 && c.turn && !this.lights.has(c.lock) ? CROSS_SLOW : 1;
+    // 正在過路口（沒有紅綠燈）且要轉彎就減速；有紅綠燈的綠燈方向照常速度
+    const slow = c.lock >= 0 && c.lock === a && c.turn && !this.lights.has(c.lock) ? CROSS_SLOW : 1;
     c.t = Math.max(c.t, Math.min(c.t + SPEED * (e.hw ? HW_MUL : 1) * slow * dt, lim));
-    if (c.lock >= 0 && c.t >= (c.turn ? LOCK_UNTIL : 0.4)) this._release(c);
-    if (c.t >= e.len - 1e-9) {
-      c.t = e.len;
-      if (c.i + 2 >= c.path.length) {
-        if (c.state === 'go' && !this._enter(c)) { c.blocked += dt; this.gateWait += dt; return; } // 停車場入口在忙，排隊
-        this._arrive(c); return;
-      }
+    if (c.lock >= 0 && c.lock === a && c.t >= (c.turn ? LOCK_UNTIL : 0.2)) this._release(c);
+    if (!last && !c.pass && c.t >= e.len - STOP - 1e-9) { // 到路口前：問能不能進
       const d = c.path[c.i + 2];
       if (!this.nb[b].has(d)) { this.dirty = true; c.blocked += dt; return; }
       const inter = this.nb[b].size >= 3;
@@ -618,17 +617,29 @@ export class Sim {
           } else if (held >= (this.rings.has(b) ? 3 : 1)) ok = false;
         }
       }
-      if (ok) {
-        this._release(c); this._occDel(c);
-        c.i++; c.t = 0; c.blocked = 0;
-        if (inter) {
-          c.lock = b; this.locks.set(b, (this.locks.get(b) || 0) + 1);
-          const [ax, ay] = this.xy(a), [bx, by] = this.xy(b), [dx, dy] = this.xy(d);
-          c.turn = (bx - ax) * (dy - by) - (by - ay) * (dx - bx) !== 0; // 轉彎才減速
-        }
-        this._occAdd(c);
-        return;
+      if (!ok) { c.blocked = c.t - before > 1e-5 ? 0 : c.blocked + dt; return; }
+      c.pass = true; c.blocked = 0;
+      if (inter) {
+        this._release(c); // 上一個路口早就開出來了
+        c.lock = b; this.locks.set(b, (this.locks.get(b) || 0) + 1);
+        const [ax, ay] = this.xy(a), [bx, by] = this.xy(b), [dx, dy] = this.xy(d);
+        c.turn = (bx - ax) * (dy - by) - (by - ay) * (dx - bx) !== 0; // 轉彎才減速
       }
+    }
+    if (c.t >= e.len - 1e-9) {
+      c.t = e.len;
+      if (last) {
+        if (c.state === 'go' && !this._enter(c)) { c.blocked += dt; this.gateWait += dt; return; } // 停車場入口在忙，排隊
+        this._arrive(c); return;
+      }
+      const d = c.path[c.i + 2];
+      if (!this.nb[b].has(d)) { this.dirty = true; c.blocked += dt; return; }
+      const l2 = this.occ.get(DK(b, d));
+      if (!ghost && l2 && l2.some((o) => o.t < GAP)) { c.blocked += dt; return; } // 前面剛好有車，在路口裡等一下
+      this._occDel(c);
+      c.i++; c.t = 0; c.blocked = 0; c.pass = false;
+      this._occAdd(c);
+      return;
     }
     c.blocked = c.t - before > 1e-5 ? 0 : c.blocked + dt;
   }
