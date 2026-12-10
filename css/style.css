@@ -1,0 +1,61 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #070b16; color: #dfe6ff; font-family: system-ui, "Microsoft JhengHei", "PingFang TC", sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
+#cv { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; display: block; }
+
+#top { position: fixed; top: 0; left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; pointer-events: none; }
+.stat { display: flex; flex-direction: column; align-items: center; min-width: 64px; }
+.stat b { font-size: 24px; line-height: 1; color: #fff; text-shadow: 0 0 10px #3fd0ff88; }
+.stat span { font-size: 11px; color: #8492bd; margin-top: 3px; }
+.week { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.week span { font-size: 14px; color: #b9c4ea; }
+.bar { width: min(240px, 40vw); height: 6px; border-radius: 3px; background: #1a2340; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3fd0ff, #c08cff); }
+
+#tools { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 7px; background: #0f1630ee; border: 1px solid #26335c; border-radius: 14px; max-width: calc(100vw - 12px); flex-wrap: wrap; justify-content: center; }
+#tools button, .chip { font: inherit; font-size: 14px; color: #cdd7ff; background: #18213f; border: 1px solid #2a3866; border-radius: 9px; padding: 8px 11px; cursor: pointer; white-space: nowrap; }
+#tools button:hover { background: #212c52; }
+#tools button.on { background: #2b3a78; border-color: #6f86ff; color: #fff; box-shadow: 0 0 10px #6f86ff66; }
+#tools b { color: #ffd76a; margin-left: 2px; }
+.chip { cursor: default; background: transparent; border-style: dashed; }
+.sep { width: 1px; height: 26px; background: #2a3866; margin: 0 2px; }
+.shake { animation: shake .35s; }
+@keyframes shake { 0%,100% { transform: none } 25% { transform: translateX(-4px) } 75% { transform: translateX(4px) } }
+
+#toast { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); background: #2a1430ee; color: #ffd0dc; border: 1px solid #6b2a52; padding: 7px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: 1; }
+
+#modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #03060dcc; z-index: 5; padding: 16px; }
+#modal[hidden] { display: none; }
+.card { background: #0f1630; border: 1px solid #2a3866; border-radius: 18px; padding: 24px 26px; max-width: 460px; width: 100%; box-shadow: 0 0 40px #3fd0ff22; }
+.card h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 2px; color: #fff; text-shadow: 0 0 14px #ff5c8a99; }
+.card h2 { margin: 0 0 12px; font-size: 22px; color: #fff; }
+.card p { color: #aab6df; line-height: 1.6; margin: 8px 0; }
+.card ul { padding-left: 20px; color: #c3cdf0; line-height: 1.65; font-size: 14px; margin: 10px 0 16px; }
+.card .big { font-size: 44px; color: #ffd76a; font-weight: bold; text-align: center; margin: 6px 0; }
+.card .primary { font: inherit; font-size: 17px; width: 100%; padding: 12px; border-radius: 12px; border: 0; cursor: pointer; color: #08101f; background: linear-gradient(90deg, #3fd0ff, #c08cff); font-weight: bold; }
+.choices { display: flex; gap: 12px; margin-top: 14px; }
+.choices button { flex: 1; font: inherit; padding: 16px 10px; border-radius: 14px; border: 1px solid #3a4c8a; background: #18213f; color: #e6ecff; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.choices button:hover { border-color: #8ea0ff; background: #212c55; }
+.choices b { font-size: 20px; color: #ffd76a; }
+.choices small { color: #95a3d4; font-size: 12px; line-height: 1.4; }
+
+@media (max-width: 600px) {
+  #tools button, .chip { padding: 7px 8px; font-size: 13px; }
+  .stat b { font-size: 20px; }
+}
+
+.card .secondary { font: inherit; font-size: 15px; width: 100%; padding: 10px; margin-top: 8px; border-radius: 12px; cursor: pointer; color: #cdd7ff; background: transparent; border: 1px solid #3a4c8a; }
+.mapsel { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: #cdd7ff; }
+.mapsel select { flex: 1; font: inherit; font-size: 15px; padding: 7px 10px; border-radius: 10px; background: #18213f; color: #fff; border: 1px solid #3a4c8a; }
+.card p.mapdesc { font-size: 13px; color: #8fa0d6; margin: 6px 0 0; min-height: 1.4em; }
+#tools [hidden] { display: none; }
+@media (min-width: 760px) {
+  #tools { flex-wrap: nowrap; gap: 5px; }
+  #tools button, .chip { padding: 7px 9px; font-size: 13.5px; }
+}
+@media (max-width: 759px) {
+  #tools { left: 6px; right: 6px; transform: none; max-width: none; gap: 5px; }
+}
+/* 小螢幕（手機橫向）：說明太長時卡片內可以捲動 */
+.card { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (max-height: 500px) { .card { padding: 14px 18px; } .card ul { font-size: 13px; line-height: 1.5; margin: 6px 0 10px; } .card h1 { font-size: 22px; } }

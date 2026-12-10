@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>夜城通勤</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23070b16'/><path d='M18 72 L50 40 L82 72' stroke='%233fd0ff' stroke-width='12' fill='none' stroke-linecap='round'/><rect x='40' y='16' width='20' height='20' rx='5' fill='%23ff5c8a'/></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<header id="top">
+  <div class="stat"><b id="score">0</b><span>準時到班</span></div>
+  <div class="week">
+    <span id="weekLbl">第 1 天</span>
+    <div class="bar"><i id="dayBar"></i></div>
+  </div>
+  <div class="stat"><b id="best">0</b><span>最佳</span></div>
+</header>
+
+<nav id="tools">
+  <button data-tool="road" class="on" title="畫路（1）">道路 <b id="nRoad">0</b></button>
+  <button data-tool="erase" title="拆除（2，或按住右鍵拖曳）">拆除</button>
+  <button data-tool="ring" title="圓環（3）">圓環 <b id="nRing">0</b></button>
+  <button data-tool="light" title="紅綠燈（4）">紅綠燈 <b id="nLight">0</b></button>
+  <button data-tool="hw" title="高架道（5）：點兩個點">高架 <b id="nHw">0</b></button>
+  <button data-tool="tun" id="btnTun" title="隧道（6）：點山的兩邊">隧道 <b id="nTun">0</b></button>
+  <button data-tool="lot" title="露天停車場（7）：放在公司旁邊">停車場 <b id="nLot">0</b></button>
+  <button data-tool="garage" title="室內停車場（8）：點公司">室內停車 <b id="nGarage">0</b></button>
+  <span class="chip" id="chipBridge" title="畫路經過河面時自動使用">橋 <b id="nBridge">0</b></span>
+  <span class="sep"></span>
+  <button id="btnPause" title="暫停（空白鍵）">暫停</button>
+  <button id="btnSpeed" title="遊戲速度">1×</button>
+  <button id="btnSound"></button>
+</nav>
+
+<div id="toast"></div>
+<div id="modal" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
