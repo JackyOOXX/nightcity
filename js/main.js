@@ -1,4 +1,4 @@
-import { Sim, COLORS, OPTIONS, SUPPLY_LOT, DAY_LEN, MORNING_END, EVENING, NIGHT, clockOf, phaseOfDay } from './sim.js';
+import { Sim, COLORS, colorOf, MARKET_R, MARKET_FIRST, OPTIONS, SUPPLY_LOT, DAY_LEN, MORNING_END, EVENING, NIGHT, clockOf, phaseOfDay } from './sim.js';
 import { draw } from './render.js';
 import * as snd from './sound.js';
 
@@ -59,8 +59,8 @@ const FAIL = {
   light: ['沒有紅綠燈了', 'nLight'], notinter: ['紅綠燈要放在三條路以上交會的路口', null],
   mount: ['山上不能鋪路，用隧道穿過去', 'nTun'], tun: ['沒有隧道了', 'nTun'],
   tunline: ['隧道要直線（橫、直或斜 45 度），而且中間全部是山', null], tunlong: ['隧道最長 9 格', null],
-  lot: ['沒有露天停車場了', 'nLot'], lotpos: ['停車場要放在公司（或它的停車場）旁邊的空地', null],
-  garage: ['沒有室內停車場了', 'nGarage'], notoffice: ['室內停車場要點在公司上', null],
+  lot: ['沒有露天停車場了', 'nLot'], lotpos: ['停車場要放在公司或夜市（或它們的停車場）旁邊的空地', null],
+  garage: ['沒有室內停車場了', 'nGarage'], notoffice: ['室內停車場要點在公司或夜市上', null],
 };
 function fail(why) {
   const f = FAIL[why];
@@ -103,6 +103,7 @@ function showStart() {
       <li>每天早上 6 點大家同時出門上班，<b>9 點前</b>到公司算準時，得 1 分。傍晚 5 點一起下班回家。</li>
       <li>公司的菱形是職缺：實心＝到班、外框＝在路上、暗的＝沒人來。</li>
       <li>9 點還有人沒到，紅圈就變長；全員到齊會慢慢消。紅圈繞滿一圈就結束。</li>
+      <li>第 ${MARKET_FIRST} 天起會開<b style="color:#ff9a3c">夜市</b>（橘色，誰都能去）：附近住戶（右上角有橘點）下班後從公司直接開去逛，逛完才回家。晚上 10 點收攤前沒到的客人會讓夜市的紅圈變長。夜市要接到客人上班公司的路，也可以放停車場。</li>
       <li>公司本身只有 3 個車位（看公司下方的 P）。車位滿了，後來的車會堵在門口。用「停車場」放在公司旁邊的空地加車位，或用「室內停車」點公司。</li>
       <li>門口一次只能進一台車，停車場也能接路當門口，多幾個門口可以分散排隊。</li>
       <li>路口一次只能過一台車，還要減速轉彎，車多就會塞。</li>
@@ -131,7 +132,7 @@ function showOver() {
   const isBest = sim.score > best;
   if (isBest) { best = sim.score; localStorage.setItem(`nc-best-${sim.map ? mapId : 'random'}`, String(best)); }
   const m = modal(`<div class="card"><h2>城市癱瘓了</h2>
-    <p>有間公司缺人太久。撐到第 ${sim.day} 天，準時到班：</p>
+    <p>${sim.buildings[sim.overBy]?.type === 'market' ? '有個夜市客人一直來不了。' : '有間公司缺人太久。'}撐到第 ${sim.day} 天，得分：</p>
     <div class="big">${sim.score}</div>
     <p style="text-align:center">${isBest ? '新紀錄！' : `最佳紀錄 ${best}`}</p>
     <button class="primary" id="again">再玩一次</button>
@@ -156,15 +157,16 @@ function handleEvents() {
       fx.push({ type: 'text', text: '+1', x: b.x + 1, y: b.y - 0.15, color: COLORS[ev.color], age: 0, life: 1 });
       snd.play('deliver', 0.09);
     } else if (ev.type === 'spawn') {
-      const b = sim.buildings[ev.b], c = b.type === 'office' ? 1 : 0.5;
-      fx.push({ type: 'ring', x: b.x + c, y: b.y + c, color: COLORS[b.color], age: 0, life: 1.2 });
+      const b = sim.buildings[ev.b], c = b.type === 'office' || b.type === 'market' ? 1 : 0.5;
+      fx.push({ type: 'ring', x: b.x + c, y: b.y + c, color: colorOf(b.color), age: 0, life: 1.2 });
+      if (b.type === 'market' && sim.t > 0) toast(`夜市開張了！半徑 ${MARKET_R} 格內的住戶下班會先來逛`);
       if (sim.t > 0) snd.play('spawn', 0.3);
     } else if (ev.type === 'late') {
       const b = sim.buildings[sim.bld[ev.cell]];
       fx.push({ type: 'text', text: '遲到', x: b.x + 1, y: b.y - 0.15, color: '#8f9bc4', age: 0, life: 1.2 });
     } else if (ev.type === 'miss') {
       const b = sim.buildings[ev.b];
-      fx.push({ type: 'text', text: `缺 ${ev.n} 人`, x: b.x + 1, y: b.y - 0.2, color: '#ff5a5a', age: 0, life: 2.5 });
+      fx.push({ type: 'text', text: sim.buildings[ev.b].type === 'market' ? `少 ${ev.n} 位客人` : `缺 ${ev.n} 人`, x: b.x + 1, y: b.y - 0.2, color: '#ff5a5a', age: 0, life: 2.5 });
       snd.play('warn', 0.5);
     } else if (ev.type === 'week') { snd.play('week', 0); showChoice(); }
     else if (ev.type === 'over') { snd.play('over', 0); showOver(); }

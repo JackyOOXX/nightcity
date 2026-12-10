@@ -1,20 +1,27 @@
 // 夜城通勤：遊戲模擬（不碰畫面，node 也能跑）
 // 格子地圖；玩家畫路（格子之間的邊），房子的車沿路開到同色大樓送達需求，再開回家。
 export const COLORS = ['#ff5c8a', '#3fd0ff', '#ffc94a', '#6dff9e', '#c08cff'];
-// 一天（遊戲秒數）：0 早上 6:00 出門 → 9 上班截止 9:00 → 20 下班 17:00 → 30 夜晚 20:00 → 36 隔天
+export const MARKET_COLOR = '#ff9a3c';                     // 夜市（不分顏色，誰都能去）
+export const colorOf = (c) => (c < 0 ? MARKET_COLOR : COLORS[c]);
+// 一天（遊戲秒數）：0 早上 6:00 出門 → 9 上班截止 9:00 → 20 下班 17:00（順路逛夜市）→ 30 夜市收攤 22:00 → 36 隔天
 export const DAY_LEN = 36, MORNING_END = 9, EVENING = 20, NIGHT = 30;
 export const WEEK_LEN = DAY_LEN * 2; // 每兩天補給一次
 export const JOB_MAX = 12;           // 一間公司最多幾個職缺
 const ENTRY_TIME = 0.75;             // 公司每個入口進一台車要幾秒（停車）
 const MISS_W = 0.08;                 // 9 點還沒到的人，每人讓紅圈長多少
+export const MARKET_FIRST = 5, MARKET_EVERY = 4; // 第幾天開第一個夜市、之後每幾天一個
+export const MARKET_R = 7;           // 夜市商圈半徑（格）：這範圍內的住戶下班會來逛
+export const MARKET_CAP = 6;         // 夜市自帶車位
+const SHOP_TIME = 1.5;               // 逛夜市要幾秒
+const MARKET_MISS_W = 0.04;          // 收攤時還沒來的客人，每人讓夜市紅圈長多少
 export function clockOf(td) {
-  const pts = [[0, 6], [MORNING_END, 9], [EVENING, 17], [NIGHT, 20], [DAY_LEN, 30]];
+  const pts = [[0, 6], [MORNING_END, 9], [EVENING, 17], [NIGHT, 22], [DAY_LEN, 30]];
   let h = 6;
   for (let k = 1; k < pts.length; k++) if (td <= pts[k][0]) { const [t0, h0] = pts[k - 1], [t1, h1] = pts[k]; h = h0 + (h1 - h0) * (td - t0) / (t1 - t0); break; }
   h %= 24;
   return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 }
-export function phaseOfDay(td) { return td < MORNING_END ? '上班尖峰' : td < EVENING ? '上班中' : td < NIGHT ? '下班尖峰' : '夜晚'; }
+export function phaseOfDay(td) { return td < MORNING_END ? '上班尖峰' : td < EVENING ? '上班中' : td < NIGHT ? '下班・逛夜市' : '深夜'; }
 const GAP = 0.5;                     // 同一車道前後車最小距離（格）
 const SPEED = 2.2;                   // 一般道路車速（格/秒）
 export const HW_MUL = 2.6;           // 高架道車速倍率
@@ -87,7 +94,8 @@ export class Sim {
     this.t = 0; this.week = 1; this.day = 1; this.score = 0; this.late = 0; this.missed = 0; this.gateWait = 0;
     this.over = false; this.overBy = -1; this.noGrow = !!opt.noGrow;
     this.choice = null; this.events = []; this.dirty = false;
-    this.nextOfficeDay = 3; this.officeSpawns = 0; this.colorsUsed = 1;
+    this.nextOfficeDay = 3; this.officeSpawns = 0; this.colorsUsed = 1; this.nextMarketDay = MARKET_FIRST;
+    this.shopped = 0;
     this.dispatchT = 0;
     this.center = this.map?.center || [this.W / 2, this.H / 2];
     this.area = this._areaFor(1);
@@ -169,10 +177,12 @@ export class Sim {
   // ---------- 建築 ----------
   addBuilding(type, color, x, y) {
     const id = this.buildings.length;
-    const cells = type !== 'office' ? [this.idx(x, y)]
+    const big = type === 'office' || type === 'market';
+    const cells = !big ? [this.idx(x, y)]
       : [this.idx(x, y), this.idx(x + 1, y), this.idx(x, y + 1), this.idx(x + 1, y + 1)];
     const b = { id, type, color, cells, x, y, born: this.t };
     if (type === 'office') Object.assign(b, { jobs: 2, assigned: 0, present: 0, overflow: 0, entry: new Map(), lots: [], garage: 0 });
+    if (type === 'market') Object.assign(b, { want: 0, visits: 0, assigned: 0, present: 0, overflow: 0, entry: new Map(), lots: [], garage: 0 });
     for (const c of cells) this.bld[c] = id;
     this.buildings.push(b);
     if (type === 'house') {
@@ -182,8 +192,34 @@ export class Sim {
         this.cars.push(car); b.cars.push(car.id);
       }
     }
+    if (type === 'house') b.forMarket = this._nearMarket(b);
+    if (type === 'market') for (const h of this.buildings) if (h.type === 'house') h.forMarket = this._nearMarket(h);
     if (type !== 'lot') this.events.push({ type: 'spawn', b: id });
     return b;
+  }
+  // 住戶的夜市：商圈半徑內最近的那個
+  _nearMarket(h) {
+    let best = -1, bd = MARKET_R + 1e-9;
+    for (const m of this.buildings) {
+      if (m.type !== 'market') continue;
+      const d = Math.hypot(m.x + 0.5 - h.x, m.y + 0.5 - h.y);
+      if (d <= bd) { bd = d; best = m.id; }
+    }
+    return best;
+  }
+  marketHouses(m) { return this.buildings.filter((h) => h.type === 'house' && h.forMarket === m.id); }
+  _spawnMarket() { // 挑住戶最多的地方開夜市
+    const r = this.rand, A = this.area;
+    let best = null, bn = -1;
+    for (let k = 0; k < 300; k++) {
+      const x = A.x0 + ((r() * (A.w - 1)) | 0), y = A.y0 + ((r() * (A.h - 1)) | 0);
+      if (!(this._freeCell(x, y) && this._freeCell(x + 1, y) && this._freeCell(x, y + 1) && this._freeCell(x + 1, y + 1))) continue;
+      if (this.buildings.some((o) => (o.type === 'office' || o.type === 'market') && Math.hypot(o.x - x, o.y - y) < 4)) continue;
+      let n = 0;
+      for (const h of this.buildings) if (h.type === 'house' && Math.hypot(x + 0.5 - h.x, y + 0.5 - h.y) <= MARKET_R && h.forMarket < 0) n++;
+      if (n > bn) { bn = n; best = [x, y]; }
+    }
+    return best && bn >= 2 ? this.addBuilding('market', -1, best[0], best[1]) : null;
   }
   _freeCell(x, y) {
     const i = this.idx(x, y);
@@ -329,7 +365,8 @@ export class Sim {
     this.dirty = true;
   }
   // ---------- 停車 ----------
-  cap(o) { return BASE_CAP + o.lots.length * LOT_CAP + o.garage * GARAGE_CAP; }
+  baseCap(o) { return o.type === 'market' ? MARKET_CAP : BASE_CAP; }
+  cap(o) { return this.baseCap(o) + o.lots.length * LOT_CAP + o.garage * GARAGE_CAP; }
   // 公司所有格子（本體＋露天停車場），每個有接路的格子都是門口
   officeCells(o) { return [...o.cells, ...o.lots.map((id) => this.buildings[id].cells[0])]; }
   lotOwner(i) { // 這格旁邊（上下左右）是哪間公司或它的停車場
@@ -338,7 +375,7 @@ export class Sim {
       const j = this.idx(x + dx, y + dy);
       if (j < 0 || this.bld[j] < 0) continue;
       const b = this.buildings[this.bld[j]];
-      if (b.type === 'office') return b;
+      if (b.type === 'office' || b.type === 'market') return b;
       if (b.type === 'lot') return this.buildings[b.owner];
     }
     return null;
@@ -357,7 +394,7 @@ export class Sim {
   placeGarage(i) {
     if (this.inv.garage <= 0) return { ok: false, why: 'garage' };
     const b = i >= 0 && this.bld[i] >= 0 ? this.buildings[this.bld[i]] : null;
-    const o = b && (b.type === 'office' ? b : b.type === 'lot' ? this.buildings[b.owner] : null);
+    const o = b && (b.type === 'office' || b.type === 'market' ? b : b.type === 'lot' ? this.buildings[b.owner] : null);
     if (!o) return { ok: false, why: 'notoffice' };
     o.garage++; this.inv.garage--;
     return { ok: true };
@@ -448,6 +485,7 @@ export class Sim {
     const td = this.td, prev = td - dt;
     if (prev < MORNING_END && td >= MORNING_END && this._deadline()) return;
     if (prev < EVENING && td >= EVENING) this._evening();
+    if (prev < NIGHT && td >= NIGHT && this._marketClose()) return;
     this.dispatchT -= dt;
     if (this.dispatchT <= 0) { this.dispatchT = 0.3; this._dispatch(); }
     for (const [n, L] of this.lights) { // 紅綠燈：另一方向有人等、且已綠燈 2 秒 → 先清空路口再換
@@ -495,6 +533,7 @@ export class Sim {
       if (this._people(o) < o.jobs) o.jobs--;
     }
     if (this.day >= this.nextOfficeDay) { this.nextOfficeDay = this.day + 2; this._newOffice(); }
+    if (this.day >= this.nextMarketDay) { this.nextMarketDay = this.day + (this._spawnMarket() ? MARKET_EVERY : 1); }
   }
   // 9 點：還沒到公司的人算缺勤，紅圈變長；全員到齊紅圈會消一些
   _deadline() {
@@ -509,8 +548,27 @@ export class Sim {
     return false;
   }
   // 17 點：上班的人陸續下班
+  // 商圈內的住戶，每戶第一台車下班後順路去逛夜市
   _evening() {
-    for (const c of this.cars) if (c.state === 'work') { c.leaving = true; c.wait = this.rand() * 3; }
+    const dayStart = (this.day - 1) * DAY_LEN;
+    for (const m of this.buildings) if (m.type === 'market') { m.want = 0; m.visits = 0; }
+    for (const c of this.cars) {
+      if (c.state !== 'work') continue;
+      c.leaving = true; c.wait = this.rand() * 3; c.shop = -1;
+      const h = this.buildings[c.home], m = h.forMarket >= 0 ? this.buildings[h.forMarket] : null;
+      if (m && m.born <= dayStart && h.cars[0] === c.id) { c.shop = m.id; m.want++; }
+    }
+  }
+  // 22 點夜市收攤：沒來的客人讓紅圈變長；客人都到了紅圈會消一些
+  _marketClose() {
+    for (const m of this.buildings) {
+      if (m.type !== 'market' || !m.want) continue;
+      const miss = m.want - m.visits;
+      if (miss > 0) { m.overflow += miss * MARKET_MISS_W; this.events.push({ type: 'miss', b: m.id, n: miss }); }
+      else m.overflow = Math.max(0, m.overflow - 0.2);
+      if (m.overflow >= 1) { this.over = true; this.overBy = m.id; this.events.push({ type: 'over', b: m.id }); return true; }
+    }
+    return false;
   }
 
   _dispatch() {
@@ -569,11 +627,25 @@ export class Sim {
       if (!c.leaving) return;
       c.wait -= dt;
       if (c.wait > 0) return;
-      const r = this.route(c.at, this.buildings[c.home].cells);
+      const m = c.shop >= 0 ? this.buildings[c.shop] : null;
+      const rm = m && this.route(c.at, this.officeCells(m));
+      const r = rm && rm.length >= 2 ? rm : this.route(c.at, this.buildings[c.home].cells);
       if (!r || r.length < 2) { c.wait = 1; return; }
       const o = this.buildings[c.target];
       o.present--; o.assigned--;
-      Object.assign(c, { state: 'back', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: -1, leaving: false, pass: false });
+      c.shop = -1;
+      if (r === rm) { m.assigned++; Object.assign(c, { state: 'go', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: m.id, leaving: false, pass: false }); }
+      else Object.assign(c, { state: 'back', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: -1, leaving: false, pass: false });
+      return;
+    }
+    if (c.state === 'shop') { // 在夜市逛街，逛完回家
+      c.wait -= dt;
+      if (c.wait > 0) return;
+      const r = this.route(c.at, this.buildings[c.home].cells);
+      if (!r || r.length < 2) { c.wait = 1; return; }
+      const m = this.buildings[c.target];
+      m.present--; m.assigned--;
+      Object.assign(c, { state: 'back', path: r, i: 0, t: 0, onRoad: false, blocked: 0, target: -1, pass: false });
       return;
     }
     if (c.wait > 0) { c.wait -= dt; return; } // 錯開出門時間
@@ -645,8 +717,8 @@ export class Sim {
   }
 
   _enter(c) {
-    if (this.td >= EVENING) return true;
     const o = this.buildings[c.target], cell = c.path[c.path.length - 1];
+    if (o.type === 'office' && this.td >= EVENING) return true;
     if (o.present >= this.cap(o)) { o.fullT = this.t; return false; } // 車位滿了，在門口等
     if (this.t < (o.entry.get(cell) || 0)) return false;
     o.entry.set(cell, this.t + ENTRY_TIME);
@@ -656,7 +728,12 @@ export class Sim {
     this._release(c); this._occDel(c);
     c.onRoad = false;
     const last = c.path[c.path.length - 1];
-    if (c.state === 'go') {
+    if (c.state === 'go' && this.buildings[c.target].type === 'market') {
+      const m = this.buildings[c.target];
+      m.present++;
+      if (this.td >= EVENING && this.td < NIGHT) { m.visits++; this.score++; this.shopped++; this.events.push({ type: 'deliver', cell: last, color: c.color }); }
+      Object.assign(c, { state: 'shop', at: last, wait: SHOP_TIME });
+    } else if (c.state === 'go') {
       const o = this.buildings[c.target], td = this.td;
       o.present++;
       if (td < MORNING_END) { this.score++; this.events.push({ type: 'deliver', cell: last, color: c.color }); }

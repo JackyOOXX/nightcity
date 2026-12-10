@@ -34,8 +34,8 @@ function invariants(sim, tag) {
     if (c.onRoad) ok(sim.nb[c.path[c.i]].has(c.path[c.i + 1]), `${tag} 車在不存在的路上`);
     if (c.lock >= 0) lockCount.set(c.lock, (lockCount.get(c.lock) || 0) + 1);
     if (c.target >= 0) asg.set(c.target, (asg.get(c.target) || 0) + 1);
-    if (c.state === 'work') pres.set(c.target, (pres.get(c.target) || 0) + 1);
-    ok((c.target >= 0) === (c.state === 'go' || c.state === 'work'), `${tag} 車 ${c.id} 狀態 ${c.state} 與目標 ${c.target} 不一致`);
+    if (c.state === 'work' || c.state === 'shop') pres.set(c.target, (pres.get(c.target) || 0) + 1);
+    ok((c.target >= 0) === (c.state === 'go' || c.state === 'work' || c.state === 'shop'), `${tag} 車 ${c.id} 狀態 ${c.state} 與目標 ${c.target} 不一致`);
   }
   for (const [n, k] of sim.locks) ok((lockCount.get(n) || 0) === k, `${tag} 路口鎖數不符 ${n}: ${k} vs ${lockCount.get(n) || 0}`);
   for (const b of sim.buildings) {
@@ -43,6 +43,11 @@ function invariants(sim, tag) {
     ok((asg.get(b.id) || 0) === b.assigned, `${tag} 公司 ${b.id} 派車數不符 ${b.assigned} vs ${asg.get(b.id) || 0}`);
     ok((pres.get(b.id) || 0) === b.present, `${tag} 公司 ${b.id} 到班數不符 ${b.present} vs ${pres.get(b.id) || 0}`);
     ok(b.present <= b.assigned && b.jobs <= JOB_MAX, `${tag} 職缺數不合理`);
+  }
+  for (const m of sim.buildings) {
+    if (m.type !== 'market') continue;
+    ok((asg.get(m.id) || 0) === m.assigned, `${tag} 夜市 ${m.id} 客人數不符 ${m.assigned} vs ${asg.get(m.id) || 0}`);
+    ok((pres.get(m.id) || 0) === m.present && m.present <= sim.cap(m), `${tag} 夜市 ${m.id} 在逛人數不符`);
   }
 }
 

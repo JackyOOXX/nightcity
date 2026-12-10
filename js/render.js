@@ -1,5 +1,5 @@
 // 畫面：夜晚霓虹風格，全部用 canvas 畫
-import { COLORS, JOB_MAX, BASE_CAP, LOT_CAP, GARAGE_CAP } from './sim.js';
+import { COLORS, JOB_MAX, LOT_CAP, GARAGE_CAP, EVENING, NIGHT, colorOf } from './sim.js';
 
 const BG = '#070b16', AREA = '#0e1528', DOT = '#1c2744', WATER = '#0b2a42', RIPPLE = '#1f5a80';
 const MOUNT = '#1d1a30', PEAK = '#3a3358', SNOW = '#8f87b8';
@@ -149,17 +149,48 @@ export function draw(ctx, sim, v) {
 
   // 建築
   for (const b of sim.buildings) {
-    const col = COLORS[b.color];
+    const col = colorOf(b.color);
     if (b.removed) continue;
     if (b.type === 'lot') { // 露天停車場：柏油＋停車格線＋停著的車
       const o = sim.buildings[b.owner], k = o.lots.indexOf(b.id);
-      const parked = Math.max(0, Math.min(LOT_CAP, o.present - BASE_CAP - o.garage * GARAGE_CAP - k * LOT_CAP));
+      const parked = Math.max(0, Math.min(LOT_CAP, o.present - sim.baseCap(o) - o.garage * GARAGE_CAP - k * LOT_CAP));
       const x = X(b.x), y = Y(b.y);
       ctx.fillStyle = '#1a2036'; rrect(ctx, x + s * 0.06, y + s * 0.06, s * 0.88, s * 0.88, s * 0.12); ctx.fill();
       ctx.strokeStyle = col; ctx.globalAlpha = 0.6; ctx.lineWidth = Math.max(1, s * 0.04); ctx.stroke(); ctx.globalAlpha = 1;
       ctx.strokeStyle = 'rgba(230,236,255,0.45)'; ctx.lineWidth = Math.max(1, s * 0.03);
       ctx.beginPath(); ctx.moveTo(x + s * 0.5, y + s * 0.18); ctx.lineTo(x + s * 0.5, y + s * 0.82); ctx.stroke();
       for (let k2 = 0; k2 < parked; k2++) drawCar(ctx, x + s * (0.3 + k2 * 0.4), y + s * 0.5, Math.PI / 2, s * 0.85, col);
+      continue;
+    }
+    if (b.type === 'market') { // 夜市：攤位＋一串燈籠，晚上亮起來
+      const x = X(b.x), y = Y(b.y), td = sim.td, open = td >= EVENING && td < NIGHT;
+      const flash = b.overflow > 0.5 && Math.sin(time * 8) > 0;
+      ctx.fillStyle = col; ctx.globalAlpha = open ? 0.24 : 0.1; rrect(ctx, x, y, s * 2, s * 2, s * 0.4); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#1c1420'; rrect(ctx, x + s * 0.12, y + s * 0.12, s * 1.76, s * 1.76, s * 0.3); ctx.fill();
+      ctx.strokeStyle = flash ? '#ff4b4b' : col; ctx.lineWidth = s * 0.09; ctx.stroke();
+      // 攤位遮雨棚（紅白條）
+      for (let k = 0; k < 3; k++) {
+        const sx = x + s * (0.3 + k * 0.5);
+        ctx.fillStyle = k % 2 ? '#f4efe6' : '#e0483e'; ctx.fillRect(sx, y + s * 0.95, s * 0.42, s * 0.22);
+        ctx.fillStyle = '#3a2a33'; ctx.fillRect(sx + s * 0.04, y + s * 1.17, s * 0.34, s * 0.2);
+      }
+      // 燈籠：營業時一閃一閃
+      ctx.strokeStyle = 'rgba(255,220,170,0.5)'; ctx.lineWidth = Math.max(1, s * 0.025);
+      ctx.beginPath(); ctx.moveTo(x + s * 0.3, y + s * 0.5); ctx.quadraticCurveTo(x + s, y + s * 0.8, x + s * 1.7, y + s * 0.5); ctx.stroke();
+      for (let k = 0; k < 5; k++) {
+        const u = k / 4, lx = x + s * (0.3 + 1.4 * u), ly = y + s * (0.5 + 0.3 * 2 * u * (1 - u));
+        ctx.fillStyle = open ? (Math.sin(time * 3 + k) > -0.3 ? '#ffb347' : '#ff7a2f') : '#5a4030';
+        ctx.beginPath(); ctx.arc(lx, ly + s * 0.08, s * 0.09, 0, 7); ctx.fill();
+      }
+      ctx.font = `bold ${Math.max(9, Math.round(s * 0.3))}px system-ui, sans-serif`; ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd9a8'; ctx.fillText(`夜市 ${b.visits}/${b.want || sim.marketHouses(b).length}`, x + s, y + s * 0.36);
+      const cap = sim.cap(b), full = b.present >= cap && sim.t - (b.fullT ?? -9) < 1;
+      ctx.fillStyle = full ? '#ff5a5a' : 'rgba(255,225,200,0.85)';
+      ctx.fillText(`P ${b.present}/${cap}${b.garage ? ' ▣' : ''}`, x + s, y + s * 1.78);
+      if (b.overflow > 0) {
+        ctx.strokeStyle = '#ff4646'; ctx.lineWidth = s * 0.14; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(x + s, y + s, s * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b.overflow)); ctx.stroke();
+      }
       continue;
     }
     if (b.type === 'house') {
@@ -170,6 +201,10 @@ export function draw(ctx, sim, v) {
       const home = b.cars.filter((id) => sim.cars[id].state === 'home').length;
       ctx.fillStyle = '#fff7d6';
       for (let k = 0; k < home; k++) ctx.fillRect(x + s * (0.3 + k * 0.28), y + s * 0.7, s * 0.14, s * 0.08);
+      if (b.forMarket >= 0) { // 夜市商圈內的住戶：右上角小橘點
+        ctx.fillStyle = '#05070d'; ctx.beginPath(); ctx.arc(x + s * 0.84, y + s * 0.16, s * 0.13, 0, 7); ctx.fill();
+        ctx.fillStyle = colorOf(-1); ctx.beginPath(); ctx.arc(x + s * 0.84, y + s * 0.16, s * 0.09, 0, 7); ctx.fill();
+      }
     } else {
       const x = X(b.x), y = Y(b.y), warn = b.overflow > 0.5;
       const flash = warn && Math.sin(time * 8) > 0;

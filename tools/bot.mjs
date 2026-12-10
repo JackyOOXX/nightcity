@@ -4,6 +4,7 @@ import { TUN_MAX } from '../js/sim.js';
 
 export function autoBuild(sim) {
   for (const b of sim.buildings) {
+    if (b.type === 'market' || b.type === 'lot') continue;
     if (b.cells.some((c) => sim.nb[c].size)) continue;
     // 房子：只接到「通得到同色公司」的路；公司：接到任何路或同色房子
     let reach = null;
@@ -14,6 +15,13 @@ export function autoBuild(sim) {
     }
     const goal = (i) => (sim.isRoad(i) && (!reach || reach[i] < Infinity)) || (sim.bld[i] >= 0 && sim.bld[i] !== b.id
       && sim.buildings[sim.bld[i]].color === b.color && sim.buildings[sim.bld[i]].type !== b.type);
+    link(sim, b.cells, goal, b.id);
+  }
+}
+
+// 從 from 這些格子用最短格子路徑（必要時挖隧道）接到 goal 的格子
+function link(sim, from, goal, self = -1) {
+    const b = { cells: from, id: self };
     const prev = new Map(), how = new Map(), q = [...b.cells];
     for (const c of b.cells) prev.set(c, -1);
     let hit = -1;
@@ -36,13 +44,29 @@ export function autoBuild(sim) {
         }
       }
     }
-    if (hit < 0) continue;
+    if (hit < 0) return false;
     const path = [hit];
     for (let v = prev.get(hit); v >= 0; v = prev.get(v)) path.push(v);
     for (let k = 0; k + 1 < path.length; k++) {
       const tun = how.get(path[k]);
       const r = tun ? sim.addTunnel(path[k], path[k + 1]) : sim.addEdge(path[k], path[k + 1]);
       if (!r.ok && r.why !== 'dup') break;
+    }
+  
+    return true;
+}
+
+// 夜市：接到每個「客人上班的公司」走得到的路
+export function linkMarkets(sim) {
+  for (const m of sim.buildings) {
+    if (m.type !== 'market') continue;
+    const offs = new Set(sim.marketHouses(m).map((h) => h.forOffice).filter((x) => x != null));
+    const mine = sim.officeCells(m);
+    for (const oid of offs) {
+      const o = sim.buildings[oid];
+      const reach = sim._dijkstra(o.cells).dist;
+      if (mine.some((c) => reach[c] < Infinity)) continue;
+      link(sim, mine, (i) => (sim.isRoad(i) && reach[i] < Infinity) || o.cells.includes(i), m.id);
     }
   }
 }
@@ -75,9 +99,10 @@ export function addGates(sim, minJobs = 5) {
 // 車位不夠的公司：先蓋室內停車場，再在旁邊空地放露天停車場（優先貼著路的格子，順便接路）
 export function addParking(sim) {
   for (const o of sim.buildings) {
-    if (o.type !== 'office') continue;
-    while (sim.cap(o) < o.jobs && sim.inv.garage > 0) sim.placeGarage(o.cells[0]);
-    while (sim.cap(o) < o.jobs && sim.inv.lot > 0) {
+    if (o.type !== 'office' && o.type !== 'market') continue;
+    const need = o.type === 'office' ? o.jobs : Math.ceil(sim.marketHouses(o).length * 0.6);
+    while (sim.cap(o) < need && sim.inv.garage > 0) sim.placeGarage(o.cells[0]);
+    while (sim.cap(o) < need && sim.inv.lot > 0) {
       const cand = [];
       for (const c of sim.officeCells(o)) {
         const [x, y] = sim.xy(c);
@@ -120,7 +145,7 @@ export function botGame(sim, maxSec = 60 * 30, hook) {
   while (!sim.over && sim.t < maxSec) {
     if (sim.choice) sim.choose(pickChoice(sim));
     const f = Math.round(sim.t * 60);
-    if (f % 30 === 0) { autoBuild(sim); useItems(sim); addGates(sim); addParking(sim); }
+    if (f % 30 === 0) { autoBuild(sim); linkMarkets(sim); useItems(sim); addGates(sim); addParking(sim); }
     if (hook) hook(sim, f);
     sim.step(1 / 60);
   }
