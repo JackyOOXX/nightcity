@@ -197,6 +197,12 @@ export function draw(ctx, sim, v) {
       const x = X(b.x), y = Y(b.y);
       ctx.fillStyle = col; ctx.globalAlpha = 0.18; rrect(ctx, x + s * 0.02, y + s * 0.02, s * 0.96, s * 0.96, s * 0.24); ctx.fill();
       ctx.globalAlpha = 1; rrect(ctx, x + s * 0.14, y + s * 0.14, s * 0.72, s * 0.72, s * 0.16); ctx.fill();
+      const c2 = sim.cars[b.cars[1]].color;
+      if (c2 !== b.color) { // 兩個人在不同色公司上班：右下半邊塗第二個人的顏色
+        ctx.save(); rrect(ctx, x + s * 0.14, y + s * 0.14, s * 0.72, s * 0.72, s * 0.16); ctx.clip();
+        ctx.fillStyle = COLORS[c2]; ctx.beginPath(); ctx.moveTo(x + s * 0.86, y + s * 0.14); ctx.lineTo(x + s * 0.86, y + s * 0.86); ctx.lineTo(x + s * 0.14, y + s * 0.86); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
       ctx.fillStyle = '#0b1020'; ctx.fillRect(x + s * 0.4, y + s * 0.38, s * 0.2, s * 0.2);
       const home = b.cars.filter((id) => sim.cars[id].state === 'home').length;
       ctx.fillStyle = '#fff7d6';
@@ -221,10 +227,10 @@ export function draw(ctx, sim, v) {
         else { ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); }
       }
       // 車位：P 已停／總車位（滿了變紅）
-      const cap = sim.cap(b), full = b.present >= cap && sim.t - (b.fullT ?? -9) < 1;
+      const cap = sim.cap(b), full = b.present >= cap && sim.t - (b.fullT ?? -9) < 1, short = b.jobs - cap;
       ctx.font = `bold ${Math.max(9, Math.round(s * 0.3))}px system-ui, sans-serif`; ctx.textAlign = 'center';
-      ctx.fillStyle = full ? '#ff5a5a' : 'rgba(200,210,245,0.85)';
-      ctx.fillText(`P ${b.present}/${cap}${b.garage ? ' ▣' : ''}`, x + s, y + s * 1.82);
+      ctx.fillStyle = full || short > 0 ? '#ff5a5a' : 'rgba(200,210,245,0.85)';
+      ctx.fillText(`P ${b.present}/${cap}${b.garage ? ' ▣' : ''}${short > 0 ? ` 少${short}格` : ''}`, x + s, y + s * 1.82);
       if (b.overflow > 0) {
         ctx.strokeStyle = '#ff4646'; ctx.lineWidth = s * 0.14; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.arc(x + s, y + s, s * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, b.overflow)); ctx.stroke();

@@ -8,6 +8,7 @@ export const DAY_LEN = 36, MORNING_END = 9, EVENING = 20, NIGHT = 30;
 export const WEEK_LEN = DAY_LEN * 2; // 每兩天補給一次
 export const JOB_MAX = 12;           // 一間公司最多幾個職缺
 const ENTRY_TIME = 0.75;             // 公司每個入口進一台車要幾秒（停車）
+export const MIX = 0.4;              // 新房子第二個人在別色公司上班的機率
 const MISS_W = 0.08;                 // 9 點還沒到的人，每人讓紅圈長多少
 export const MARKET_FIRST = 5, MARKET_EVERY = 4; // 第幾天開第一個夜市、之後每幾天一個
 export const MARKET_R = 7;           // 夜市商圈半徑（格）：這範圍內的住戶下班會來逛
@@ -254,7 +255,20 @@ export class Sim {
         x = Math.round(o.x + 0.5 + Math.cos(ang) * d); y = Math.round(o.y + 0.5 + Math.sin(ang) * d);
       } else { x = A.x0 + ((r() * A.w) | 0); y = A.y0 + ((r() * A.h) | 0); }
       if (near && k < 150 && !land.has(this.idx(x, y))) continue; // 先找同一岸
-      if (this._freeCell(x, y)) { const h = this.addBuilding('house', color, x, y); if (near) h.forOffice = near.id; return h; }
+      if (this._freeCell(x, y)) {
+        const h = this.addBuilding('house', color, x, y);
+        if (near) {
+          h.forOffice = near.id;
+          for (const cid of h.cars) this.cars[cid].forOffice = near.id;
+          // 第二個人可能在附近別色的公司上班（一戶人家不一定在同一個地方工作）
+          const others = this.buildings.filter((o) => o.type === 'office' && o.color !== color && Math.hypot(o.x - x, o.y - y) < 12);
+          if (others.length && r() < MIX) {
+            const o2 = others[(r() * others.length) | 0], c2 = this.cars[h.cars[1]];
+            c2.color = o2.color; c2.forOffice = o2.id;
+          }
+        }
+        return h;
+      }
     }
     return null;
   }
@@ -279,10 +293,9 @@ export class Sim {
   }
   // 職缺比住在這區的人多，就長出新房子（每間 2 人）
   // 每間公司有自己的住戶（房子記住 forOffice）：人數至少比職缺多 1，新房子蓋在公司附近
-  _people(o) { let n = 0; for (const b of this.buildings) if (b.type === 'house' && b.forOffice === o.id) n += 2; return n; }
+  _people(o) { let n = 0; for (const c of this.cars) if (c.forOffice === o.id) n++; return n; }
   _fillHouses(o, max = 3) {
-    const n = Math.min(max, Math.ceil((o.jobs + 1 - this._people(o)) / 2));
-    for (let k = 0; k < n; k++) this._spawnHouse(o.color, o);
+    for (let k = 0; k < max && this._people(o) < o.jobs + 1; k++) if (!this._spawnHouse(o.color, o)) break;
   }
   get td() { return this.t - (this.day - 1) * DAY_LEN; }
 
@@ -582,10 +595,10 @@ export class Sim {
       for (const c of this.cars) if (c.state === 'go' && c.target === o.id) { const g = gates.find((x) => x.c === c.path[c.path.length - 1]); if (g) g.q++; }
       const cand = [];
       for (const h of this.buildings) {
-        if (h.type !== 'house' || h.color !== o.color) continue;
+        if (h.type !== 'house' || !h.cars.some((cid) => this.cars[cid].color === o.color)) continue;
         const hc = h.cells[0];
         if (!gates.some((g) => g.dist[hc] < Infinity)) continue;
-        for (const cid of h.cars) if (this.cars[cid].state === 'home') cand.push([Math.min(...gates.map((g) => g.dist[hc])), this.cars[cid]]);
+        for (const cid of h.cars) if (this.cars[cid].state === 'home' && this.cars[cid].color === o.color) cand.push([Math.min(...gates.map((g) => g.dist[hc])), this.cars[cid]]);
       }
       cand.sort((p, q) => p[0] - q[0]);
       let need = o.jobs - o.assigned;

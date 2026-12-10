@@ -5,6 +5,14 @@ import { TUN_MAX } from '../js/sim.js';
 export function autoBuild(sim) {
   for (const b of sim.buildings) {
     if (b.type === 'market' || b.type === 'lot') continue;
+    if (b.type === 'house' && b.forOffice != null) { // 房子：每個人上班的公司都要走得到
+      for (const oid of new Set(b.cars.map((id) => sim.cars[id].forOffice))) {
+        const o = sim.buildings[oid], reach = sim._dijkstra(o.cells).dist;
+        if (reach[b.cells[0]] < Infinity) continue;
+        link(sim, b.cells, (i) => (sim.isRoad(i) && reach[i] < Infinity) || o.cells.includes(i), b.id);
+      }
+      continue;
+    }
     if (b.cells.some((c) => sim.nb[c].size)) continue;
     // 房子：只接到「通得到同色公司」的路；公司：接到任何路或同色房子
     let reach = null;
@@ -60,7 +68,7 @@ function link(sim, from, goal, self = -1) {
 export function linkMarkets(sim) {
   for (const m of sim.buildings) {
     if (m.type !== 'market') continue;
-    const offs = new Set(sim.marketHouses(m).map((h) => h.forOffice).filter((x) => x != null));
+    const offs = new Set(sim.marketHouses(m).map((h) => sim.cars[h.cars[0]].forOffice).filter((x) => x != null));
     const mine = sim.officeCells(m);
     for (const oid of offs) {
       const o = sim.buildings[oid];

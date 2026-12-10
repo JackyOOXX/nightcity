@@ -47,9 +47,9 @@ function cellAt(e) {
 }
 
 // ---------- 介面 ----------
-function toast(msg) {
+function toast(msg, ms = 1400) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1400);
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
 }
 function shake(id) { const el = $(id); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
 const FAIL = {
@@ -102,6 +102,7 @@ function showStart() {
       <li><b>拖曳</b>畫路，把房子接到<b>同色</b>的大樓。</li>
       <li>每天早上 6 點大家同時出門上班，<b>9 點前</b>到公司算準時，得 1 分。傍晚 5 點一起下班回家。</li>
       <li>公司的菱形是職缺：實心＝到班、外框＝在路上、暗的＝沒人來。</li>
+      <li>同一戶的兩個人可能在不同顏色的公司上班（房子會一半一半兩種顏色），兩邊的公司都要接得到。</li>
       <li>9 點還有人沒到，紅圈就變長；全員到齊會慢慢消。紅圈繞滿一圈就結束。</li>
       <li>第 ${MARKET_FIRST} 天起會開<b style="color:#ff9a3c">夜市</b>（橘色，誰都能去）：附近住戶（右上角有橘點）下班後從公司直接開去逛，逛完才回家。晚上 10 點收攤前沒到的客人會讓夜市的紅圈變長。夜市要接到客人上班公司的路，也可以放停車場。</li>
       <li>公司本身只有 3 個車位（看公司下方的 P）。車位滿了，後來的車會堵在門口。用「停車場」放在公司旁邊的空地加車位，或用「室內停車」點公司。</li>
@@ -143,14 +144,20 @@ function showOver() {
 
 function newGame() {
   const m = maps.find((x) => x.id === mapId);
-  sim = new Sim(m ? { map: m } : {});
+  sim = new Sim(m ? { map: m } : {}); parkHint = false;
   best = Number(localStorage.getItem(`nc-best-${m ? m.id : 'random'}`) || 0);
   cam.ready = false; fx = []; hwStart = -1; drag = null;
   window.__game = { get sim() { return sim; }, get view() { return view; }, setSpeed: (v) => { speed = v; }, setPaused: (v) => { paused = v; } };
 }
 
 // ---------- 事件 ----------
+let parkHint = false; // 第一次有車因為車位滿了卡在門口：提示放停車場
 function handleEvents() {
+  if (!parkHint && sim.buildings.some((o) => o.fullT != null && sim.t - o.fullT < 0.2)) {
+    parkHint = true;
+    toast('公司車位滿了，車子卡在門口！選下面的「停車場」放在公司旁邊的空地，一個多停 2 台', 5000);
+    shake('nLot');
+  }
   for (const ev of sim.events) {
     if (ev.type === 'deliver') {
       const b = sim.buildings[sim.bld[ev.cell]];
@@ -159,7 +166,7 @@ function handleEvents() {
     } else if (ev.type === 'spawn') {
       const b = sim.buildings[ev.b], c = b.type === 'office' || b.type === 'market' ? 1 : 0.5;
       fx.push({ type: 'ring', x: b.x + c, y: b.y + c, color: colorOf(b.color), age: 0, life: 1.2 });
-      if (b.type === 'market' && sim.t > 0) toast(`夜市開張了！半徑 ${MARKET_R} 格內的住戶下班會先來逛`);
+      if (b.type === 'market' && sim.t > 0) toast(`夜市開張了！半徑 ${MARKET_R} 格內的住戶下班會先來逛`, 4000);
       if (sim.t > 0) snd.play('spawn', 0.3);
     } else if (ev.type === 'late') {
       const b = sim.buildings[sim.bld[ev.cell]];
