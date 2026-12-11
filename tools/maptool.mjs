@@ -37,7 +37,8 @@ function validate(m) {
   });
   if (W < 24 || W > 56 || H < 16 || H > 36) err.push(`大小 ${W}×${H} 超出範圍（寬 24–56、高 16–36）`);
   if (W * H >= 4096) err.push('格子總數要小於 4096');
-  if (water + mount > 0.45) err.push(`水＋山佔 ${Math.round((water + mount) * 100)}%，太多（上限 45%）`);
+  if (water + mount > 0.6) err.push(`水＋山佔 ${Math.round((water + mount) * 100)}%，太多（上限 60%）`);
+  else if (water + mount > 0.45) warn.push(`水＋山佔 ${Math.round((water + mount) * 100)}%，偏多（自創地圖建議 45% 以下；真實城市可以接受，看開局範圍和難度）`);
   const [cx, cy] = m.center || [W / 2, H / 2];
   if (cx < 0 || cy < 0 || cx >= W || cy >= H) err.push(`center (${cx},${cy}) 在地圖外`);
   if (err.length) return { err, warn };
