@@ -47,6 +47,11 @@ function cellAt(e) {
 }
 
 // ---------- 介面 ----------
+// 開局先暫停：可以先看地圖、先畫路，按「開始」或空白鍵才開始跑
+function startPaused() {
+  paused = true; $('btnPause').dataset.first = '開始';
+  toast('遊戲暫停中：先把路畫好，按右下的「開始」或空白鍵開始', 4000);
+}
 function toast(msg, ms = 1400) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
@@ -81,7 +86,8 @@ function updHud() {
   $('nLot').textContent = sim.inv.lot; $('nGarage').textContent = sim.inv.garage;
   $('btnTun').hidden = !sim.hasMount(); $('chipBridge').hidden = !sim.hasWater();
   for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === tool);
-  $('btnPause').textContent = paused ? '繼續' : '暫停';
+  $('btnPause').textContent = paused ? '開始' === $('btnPause').dataset.first ? '開始' : '繼續' : '暫停';
+  $('btnPause').classList.toggle('hot', paused && $('modal').hidden && !sim.over);
   $('btnSpeed').textContent = `${speed}×`;
   $('btnSound').textContent = snd.label();
 }
@@ -110,7 +116,7 @@ function showStart() {
       <li>路口一次只能過一台車，還要減速轉彎，車多就會塞。</li>
       <li>過河自動用橋；山上不能鋪路，要用<b>隧道</b>工具點山的兩邊。</li>
       <li>每週補給道路，並從兩樣道具中挑一個。</li>
-      <li><b>右鍵拖曳</b>或「拆除」可以拆路，道路會退回。空白鍵暫停（暫停時也能畫路）。</li>
+      <li><b>右鍵拖曳</b>或「拆除」可以拆路，道路會退回。空白鍵暫停（暫停時也能畫路）。一開局是暫停的，畫好路再按「開始」。</li>
     </ul>
     <button class="primary" id="go">開始</button></div>`);
   const sel = m.querySelector('#mapSel');
@@ -121,7 +127,7 @@ function showStart() {
     newGame();
   };
   sel.onchange = pick; pick();
-  m.querySelector('#go').onclick = () => { snd.unlock(); closeModal(); paused = false; };
+  m.querySelector('#go').onclick = () => { snd.unlock(); closeModal(); startPaused(); };
 }
 function showChoice() {
   const m = modal(`<div class="card"><h2>第 ${sim.day} 天：補給</h2>
@@ -138,7 +144,7 @@ function showOver() {
     <p style="text-align:center">${isBest ? '新紀錄！' : `最佳紀錄 ${best}`}</p>
     <button class="primary" id="again">再玩一次</button>
     <button class="secondary" id="other">換地圖</button></div>`);
-  m.querySelector('#again').onclick = () => { newGame(); closeModal(); paused = false; };
+  m.querySelector('#again').onclick = () => { newGame(); closeModal(); startPaused(); };
   m.querySelector('#other').onclick = () => { paused = true; showStart(); };
 }
 
@@ -237,11 +243,11 @@ cv.addEventListener('pointerleave', () => { if (!drag) hover = -1; });
 
 function setTool(t) { tool = t; hwStart = -1; }
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
-$('btnPause').onclick = () => { if (!blocked()) paused = !paused; };
+$('btnPause').onclick = () => { if (!blocked()) { paused = !paused; delete $('btnPause').dataset.first; } };
 $('btnSpeed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 3 : 1; };
 $('btnSound').onclick = () => snd.cycle();
 addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { e.preventDefault(); if (!blocked()) paused = !paused; }
+  if (e.code === 'Space') { e.preventDefault(); if (!blocked()) { paused = !paused; delete $('btnPause').dataset.first; } }
   const t = { Digit1: 'road', Digit2: 'erase', Digit3: 'ring', Digit4: 'light', Digit5: 'hw', Digit6: 'tun', Digit7: 'lot', Digit8: 'garage' }[e.code];
   if (t) setTool(t);
   if (e.code === 'Escape') hwStart = -1;

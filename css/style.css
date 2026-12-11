@@ -59,3 +59,6 @@ html, body { margin: 0; height: 100%; background: #070b16; color: #dfe6ff; font-
 /* 小螢幕（手機橫向）：說明太長時卡片內可以捲動 */
 .card { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
 @media (max-height: 500px) { .card { padding: 14px 18px; } .card ul { font-size: 13px; line-height: 1.5; margin: 6px 0 10px; } .card h1 { font-size: 22px; } }
+/* 暫停中：開始／繼續按鈕發亮提醒 */
+#btnPause.hot { background: #2f6b4a; border-color: #5dff9e; color: #eafff2; animation: hotPulse 1.2s ease-in-out infinite; }
+@keyframes hotPulse { 50% { box-shadow: 0 0 14px rgba(93,255,158,0.75); } }
