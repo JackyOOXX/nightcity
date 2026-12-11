@@ -116,7 +116,7 @@ function showStart() {
       <li>路口一次只能過一台車，還要減速轉彎，車多就會塞。</li>
       <li>過河自動用橋；山上不能鋪路，要用<b>隧道</b>工具點山的兩邊。</li>
       <li>每週補給道路，並從兩樣道具中挑一個。</li>
-      <li><b>右鍵拖曳</b>或「拆除」可以拆路，道路會退回。空白鍵暫停（暫停時也能畫路）。一開局是暫停的，畫好路再按「開始」。</li>
+      <li><b>右鍵拖曳</b>或「拆除」可以拆路，道路會退回。空白鍵暫停（暫停時也能畫路）。開局和每天早上 6 點都會自動暫停，畫好路再按「繼續」。</li>
     </ul>
     <button class="primary" id="go">開始</button></div>`);
   const sel = m.querySelector('#mapSel');
@@ -261,7 +261,15 @@ function frame(now) {
   if (!paused && !sim.over && !sim.choice && $('modal').hidden) {
     acc += dt * speed;
     let n = 0;
-    while (acc >= 1 / 60 && n < 12) { sim.step(1 / 60); acc -= 1 / 60; n++; }
+    const day0 = sim.day;
+    while (acc >= 1 / 60 && n < 12) {
+      sim.step(1 / 60); acc -= 1 / 60; n++;
+      if (sim.day !== day0 && !sim.over) { // 每天早上 6 點自動暫停，讓玩家先規劃
+        paused = true; acc = 0;
+        toast(`第 ${sim.day} 天早上 6:00，已暫停：畫好路再按「繼續」或空白鍵`, 3500);
+        break;
+      }
+    }
     if (n >= 12) acc = 0;
   }
   handleEvents();
